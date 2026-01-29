@@ -100,38 +100,58 @@ class SimilarityDetector:
         Returns:
             List of (original_block, duplicate_blocks, similarity_score) tuples
         """
+        # Group blocks by language and type for faster comparison
+        from collections import defaultdict
+        grouped = defaultdict(list)
+        
+        for block in blocks:
+            key = (block.language, block.type)
+            grouped[key].append(block)
+        
         duplicates = []
         processed = set()
         
-        for i, block1 in enumerate(blocks):
-            if block1 in processed:
-                continue
-            
-            similar_blocks = []
-            
-            for j, block2 in enumerate(blocks):
-                if i >= j or block2 in processed:
+        # Only compare blocks within the same group
+        for group_key, group_blocks in grouped.items():
+            for i, block1 in enumerate(group_blocks):
+                if block1 in processed:
                     continue
                 
-                similarity = self.calculate_similarity(block1, block2)
+                similar_blocks = []
                 
-                if similarity >= self.threshold:
-                    similar_blocks.append((block2, similarity))
-            
-            if similar_blocks:
-                # Sort by similarity (highest first)
-                similar_blocks.sort(key=lambda x: x[1], reverse=True)
+                for j in range(i + 1, len(group_blocks)):
+                    block2 = group_blocks[j]
+                    
+                    if block2 in processed:
+                        continue
+                    
+                    # Quick size check - skip if sizes are very different
+                    size1 = len(block1.code)
+                    size2 = len(block2.code)
+                    size_ratio = min(size1, size2) / max(size1, size2) if max(size1, size2) > 0 else 0
+                    
+                    if size_ratio < 0.5:  # If one is less than half the size of the other, skip
+                        continue
+                    
+                    similarity = self.calculate_similarity(block1, block2)
+                    
+                    if similarity >= self.threshold:
+                        similar_blocks.append((block2, similarity))
                 
-                # Mark all similar blocks as processed
-                processed.add(block1)
-                for block, _ in similar_blocks:
-                    processed.add(block)
-                
-                # Store result
-                avg_similarity = sum(s for _, s in similar_blocks) / len(similar_blocks)
-                duplicate_blocks = [block for block, _ in similar_blocks]
-                
-                duplicates.append((block1, duplicate_blocks, avg_similarity))
+                if similar_blocks:
+                    # Sort by similarity (highest first)
+                    similar_blocks.sort(key=lambda x: x[1], reverse=True)
+                    
+                    # Mark all similar blocks as processed
+                    processed.add(block1)
+                    for block, _ in similar_blocks:
+                        processed.add(block)
+                    
+                    # Store result
+                    avg_similarity = sum(s for _, s in similar_blocks) / len(similar_blocks)
+                    duplicate_blocks = [block for block, _ in similar_blocks]
+                    
+                    duplicates.append((block1, duplicate_blocks, avg_similarity))
         
         # Sort by number of duplicates (most duplicates first)
         duplicates.sort(key=lambda x: len(x[1]), reverse=True)
